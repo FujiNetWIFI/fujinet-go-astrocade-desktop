@@ -31,6 +31,8 @@
     DisplayView *_display;
     id<NSObject> _activity;          /* no App Nap, no timer coalescing while we run */
     NSView *_noBios;
+    AstroSettingsWindow *_settings;
+    BOOL _terminating;
     AstroControllersWindow *_controllers;
     NSTextField *_toast;             /* over the picture, fades */
     unsigned _toastGeneration;       /* the pad generation already toasted */
@@ -177,6 +179,7 @@
 
 - (void)restartSession
 {
+    if (_terminating) return;
     astrosession_start_opts opts;
     astrosession_stop(_session);
     astrosession_default_opts(_session, &opts);
@@ -312,6 +315,7 @@
         if (msg[0]) [log addObject:@(msg)];
     }
     [self startMachine];
+    [_settings refreshRoms];
     if ([log count]) {
         NSAlert *a = [[NSAlert alloc] init];
         a.messageText = imported ? @"BIOS Imported" : @"Nothing Imported";
@@ -328,7 +332,9 @@
     [panel setCanChooseDirectories:folder];
     [panel setCanChooseFiles:!folder];
     [panel setAllowsMultipleSelection:!folder];
-    [panel beginSheetModalForWindow:_window completionHandler:^(NSModalResponse r) {
+    /* over Settings when it was asked for there */
+    NSWindow *over = _settings.window.isKeyWindow ? _settings.window : _window;
+    [panel beginSheetModalForWindow:over completionHandler:^(NSModalResponse r) {
         if (r != NSModalResponseOK) return;
         NSArray<NSURL *> *urls = [panel URLs];
         /* after the sheet: what came in is an alert of its own */
@@ -339,28 +345,44 @@
 - (void)importBios:(id)sender { (void)sender; [self importBiosFrom:NO]; }
 - (void)importBiosFolder:(id)sender { (void)sender; [self importBiosFrom:YES]; }
 
-/* A changed setting restarts the machine; a BIOS imported there starts it. */
+/* ---- settings (SettingsWindow.m) --------------------------------------------- */
+
 - (void)showSettings:(id)sender
 {
     (void)sender;
-    __weak AppDelegate *weakSelf = self;
-    [SettingsWindow showForSession:_session
-                          romsPage:NO
-                          imported:^{ [weakSelf showPage]; }
-                          controls:^(BOOL open) {
-                              AppDelegate *strong = weakSelf;
-                              if (!strong) return;
-                              if (open) {
-                                  [strong->_controllers show];
-                              } else {
-                                  [strong->_controllers refresh];
-                                  [strong showToast:@"Default controls restored"];
-                              }
-                          }
-                            closed:^(BOOL dirty) {
-                                if (dirty) [weakSelf restartSession];
-                                else [weakSelf startMachine];
-                            }];
+    if (!_settings) {
+        __weak AppDelegate *weakSelf = self;
+        _settings = [[AstroSettingsWindow alloc] initWithSession:_session];
+        _settings.onControls = ^(BOOL open) { [weakSelf controls:open]; };
+        _settings.onInput = ^{ [weakSelf refreshControllers]; };
+        _settings.onWebUI = ^{ [weakSelf fujinetConfig:nil]; };
+        _settings.onImport = ^(BOOL folder) { [weakSelf importBiosFrom:folder]; };
+        _settings.onRestart = ^{ [weakSelf settingsClosed:YES]; };
+        _settings.onClose = ^{ [weakSelf settingsClosed:NO]; };
+    }
+    [_settings show];
+}
+
+/* The Settings window's Open Controllers and Reset Controls. */
+- (void)controls:(BOOL)open
+{
+    if (open) {
+        [_controllers show];
+        return;
+    }
+    [_controllers refresh];
+    [self showToast:@"Default controls restored"];
+}
+
+- (void)refreshControllers { [_controllers refresh]; }
+
+/* A changed setting restarts the machine; without one it starts if it now can. */
+- (void)settingsClosed:(BOOL)changed
+{
+    if (_terminating) return;
+    astrosession_settings_flush(_session);
+    if (changed) [self restartSession];
+    else [self startMachine];
 }
 
 - (void)toggleDebugger:(id)sender { (void)sender; [DebuggerWindow toggleDebuggerForSession:_session]; }
@@ -575,6 +597,7 @@
 - (void)applicationWillTerminate:(NSNotification *)note
 {
     (void)note;
+    _terminating = YES;
     [_display stop];
     [_sysactTimer invalidate];
     if (_keyMonitor) {

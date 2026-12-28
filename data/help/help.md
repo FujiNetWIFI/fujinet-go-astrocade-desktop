@@ -354,7 +354,8 @@ shared by the GNOME and KDE apps on the computer.
 
 <!-- only: macos -->
 
-On a Mac this window is called **Settings** (⌘,).
+On a Mac this window is called **Settings** (⌘,), and has a
+pane for each of Machine, Input, FujiNet and ROMs.
 
 <!-- end -->
 
@@ -368,6 +369,7 @@ On a Mac this window is called **Settings** (⌘,).
   *Blue RAM 16K*, *Blue RAM 32K*, *Viper System 1 (16K)*, *Lil' WHITE RAM
   (32K)* or *R&L 64K* (setting `exp`).
 
+<!-- context: prefs/FujiNet -->
 ## FujiNet settings
 
 - **Use external FujiNet**: skip the built-in FujiNet and connect to another
